@@ -1,0 +1,148 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  syncAccounts  SyncAccount[]
+  contacts      Contact[]
+  tags          Tag[]
+  touchpoints   Touchpoint[]
+  cadenceTasks  CadenceTask[]
+
+  @@map("users")
+}
+
+model SyncAccount {
+  id              String    @id @default(uuid())
+  userId          String    @map("user_id")
+  provider        String    // contacts_plus, google, linkedin, etc.
+  accountLabel    String?   @map("account_label")
+  accessToken     String?   @map("access_token") @db.Text
+  refreshToken    String?   @map("refresh_token") @db.Text
+  tokenExpiresAt  DateTime? @map("token_expires_at")
+  scopes          Json?     // array of scopes
+  lastSyncedAt    DateTime? @map("last_synced_at")
+  createdAt       DateTime  @default(now()) @map("created_at")
+
+  user            User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contactSources  ContactSource[]
+
+  @@map("sync_accounts")
+}
+
+model Contact {
+  id                String    @id @default(uuid())
+  userId            String    @map("user_id")
+  fullName          String    @map("full_name")
+  primaryEmail      String?   @map("primary_email")
+  phone             String?
+  company           String?
+  title             String?
+  location          String?
+  linkedinUrl       String?   @map("linkedin_url")
+  metadata          Json?     // free-form details
+  lastContactedAt   DateTime? @map("last_contacted_at")
+  nextCadenceAt     DateTime? @map("next_cadence_at")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contactSources    ContactSource[]
+  contactTags       ContactTag[]
+  touchpoints       Touchpoint[]
+  cadenceTasks      CadenceTask[]
+
+  @@map("contacts")
+}
+
+model ContactSource {
+  id            String       @id @default(uuid())
+  contactId     String       @map("contact_id")
+  syncAccountId String       @map("sync_account_id")
+  externalId    String       @map("external_id")
+  etag          String?      // for delta sync
+  rawPayload    Json?        @map("raw_payload")
+  firstSeenAt   DateTime     @default(now()) @map("first_seen_at")
+  lastSeenAt    DateTime     @updatedAt @map("last_seen_at")
+
+  contact       Contact      @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  syncAccount   SyncAccount  @relation(fields: [syncAccountId], references: [id], onDelete: Cascade)
+
+  @@unique([syncAccountId, externalId])
+  @@map("contact_sources")
+}
+
+model Tag {
+  id        String       @id @default(uuid())
+  userId    String       @map("user_id")
+  name      String
+  color     String?      @default("#3B82F6")
+  createdAt DateTime     @default(now()) @map("created_at")
+
+  user        User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contactTags ContactTag[]
+
+  @@unique([userId, name])
+  @@map("tags")
+}
+
+model ContactTag {
+  id        String   @id @default(uuid())
+  contactId String   @map("contact_id")
+  tagId     String   @map("tag_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([contactId, tagId])
+  @@map("contact_tags")
+}
+
+model Touchpoint {
+  id        String   @id @default(uuid())
+  contactId String   @map("contact_id")
+  userId    String   @map("user_id")
+  channel   String   // call, email, coffee, etc.
+  subject   String?
+  summary   String?  @db.Text
+  occurredAt DateTime @map("occurred_at")
+  metadata  Json?
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("touchpoints")
+}
+
+model CadenceTask {
+  id                      String    @id @default(uuid())
+  contactId               String    @map("contact_id")
+  userId                  String    @map("user_id")
+  actionType              String    @map("action_type") // call, email, coffee
+  status                  String    @default("pending") // pending, completed, snoozed, skipped
+  selectionReason         String?   @map("selection_reason") @db.Text
+  originatingSyncAccountId String?  @map("originating_sync_account_id")
+  scheduledFor            DateTime  @map("scheduled_for")
+  completedAt             DateTime? @map("completed_at")
+  createdAt               DateTime  @default(now()) @map("created_at")
+
+  contact Contact @relation(fields: [contactId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("cadence_tasks")
+}
+
